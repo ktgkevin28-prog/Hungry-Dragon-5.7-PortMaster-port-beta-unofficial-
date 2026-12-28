@@ -1,0 +1,53 @@
+name: Build Hungry Dragon port
+
+# Runtime diambil dari wild1walker/portmaster-unity (commit dikunci), lalu di-patch.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: wild1walker/portmaster-unity
+          ref: a2db69fb38917a998b29d8c4ec7058f102514bd1
+          path: runtime-src
+          submodules: recursive
+
+      - name: Terapkan patch
+        working-directory: runtime-src
+        run: |
+          set -e
+          for p in $(ls ../ua-patch*.diff | sort); do
+            echo "menerapkan $p"
+            patch -p1 < "$p"
+          done
+
+      - name: Build ua_host
+        working-directory: runtime-src
+        run: sh runtime/build.sh
+
+      - name: Bungkus port
+        run: |
+          set -e
+          mkdir -p stage dist
+          unzip -q hungrydragon.src.zip -d stage
+          cp runtime-src/runtime/host/out/arm64/ua_host stage/hungrydragon/ua_host64
+          chmod +x stage/hungrydragon/ua_host64 stage/*.sh
+          bad=$(find stage \( -iname '*.apk' -o -iname '*.obb' -o -iname 'libunity.so' -o -iname 'libil2cpp.so' \))
+          [ -z "$bad" ] || { echo "::error::File game ikut: $bad"; exit 1; }
+          (cd stage && zip -rq ../dist/hungrydragon.zip .)
+          unzip -l dist/hungrydragon.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hungrydragon-port
+          path: dist/hungrydragon.zip
+          if-no-files-found: error
